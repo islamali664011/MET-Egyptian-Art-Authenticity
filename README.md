@@ -23,7 +23,9 @@ The repository is independent of The Met and does not imply Museum endorsement.
 │   ├── PROJECT_PIPELINE.md
 │   ├── DATA_AND_RESULTS.md
 │   └── REPRODUCIBILITY.md
-├── models/\n│   ├── README.md\n│   └── download_pretrained_weights.py
+├── models/
+│   ├── README.md
+│   └── download_pretrained_weights.py
 ├── pipeline/
 │   ├── 00_data_acquisition/
 │   │   ├── 01_met_egyptian_census.py
