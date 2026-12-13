@@ -1166,9 +1166,7 @@ def extract_features(batch):
         # B. SPATIAL PATCH TOKENS
         # ---------------------------------------------------------
 
-        patch_tokens = "<REDACTED>"
-            "x_norm_patchtokens"
-        ].float()
+        patch_tokens = output["x_norm_patchtokens"].float()
 
         batch_size, number_of_patches, dimension = (
             patch_tokens.shape
