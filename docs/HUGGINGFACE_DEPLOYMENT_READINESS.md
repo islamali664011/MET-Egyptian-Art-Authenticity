@@ -1,85 +1,100 @@
-# Hugging Face deployment readiness audit
+# Hugging Face ZeroGPU deployment readiness audit
 
 Audit date: 2026-12-13
 
-## Current status
+## Current deployment choice
 
-**The Gradio Space source package is now prepared in GitHub and passed Python syntax validation. The Space has not yet been created or uploaded to the user's Hugging Face account.** That final action requires the user's Hugging Face write token to be entered in Kaggle.
+The intended deployment is a **free Gradio ZeroGPU Space**, not CPU Basic and not a paid T4.
 
-## Prepared deployment package
+The previous Kaggle uploader attempted to create the Space without a hardware argument. Hugging Face therefore requested CPU Basic for a Gradio Space and rejected creation with HTTP 402 because ordinary Gradio compute Spaces on CPU Basic require PRO for personal accounts.
+
+The corrected uploader explicitly requests the legacy ZeroGPU hardware identifier:
+
+`space_hardware="zero-a10g"`
+
+ZeroGPU currently uses shared NVIDIA RTX Pro 6000 Blackwell hardware and dynamically allocates the GPU only for a decorated callback.
+
+## Current Space package
 
 Location: `deploy/huggingface_space/`
 
-- `README.md` — Hugging Face Space metadata, runtime and scientific limitations.
-- `app.py` — Gradio upload interface, PatchCore asset download/verification, worker invocation, image outputs and downloadable report bundle.
-- `inference_worker.py` — copy of the Kaggle-tested single-artifact inspection pipeline, using environment variables for the input image, PatchCore asset directory and output folder.
-- `requirements.txt` — CUDA PyTorch 2.5.1 / torchvision 0.20.1, Gradio, Transformers and BiRefNet dependencies.
+- `README.md` — Gradio Space metadata, Python 3.12.12 and ZeroGPU hardware declaration.
+- `app.py` — Gradio interface, downloads and verifies the four PatchCore assets, caches official model weights, and invokes the inference worker inside a ZeroGPU-decorated function.
+- `inference_worker.py` — the project's Kaggle-tested single-artifact inspection pipeline with environment-configurable input, assets, output, and BiRefNet cache paths.
+- `requirements.txt` — ZeroGPU-compatible PyTorch 2.8.0 / torchvision 0.23.0 CUDA 12.8 stack, Gradio 6, Transformers 5, Hub 1.x, and the `spaces` package.
 
-The Kaggle upload helper is `deploy/upload_space_from_kaggle.py`. It clones this public GitHub repository, creates a Gradio Space, uploads only the four Space source files and verifies their remote presence. The Hugging Face token is a placeholder in the committed helper; the user must paste the real token into the Kaggle cell only.
+The Kaggle upload helper is `deploy/upload_space_from_kaggle.py`. It does not downgrade `huggingface_hub`; it creates or configures the Space on `zero-a10g`, uploads only the four Space source files, and verifies the files remotely. The Hugging Face write token is entered only in the Kaggle runtime.
+
+## ZeroGPU eligibility and quota
+
+Hugging Face documentation currently states:
+
+- Eligible personal free accounts in good standing (verified email and account older than 30 days) can host up to two ZeroGPU Spaces.
+- Gradio is the supported SDK for ZeroGPU.
+- Supported Python versions include 3.12.12 and 3.10.13.
+- Supported PyTorch versions start at 2.8.0.
+- Use `import spaces` and decorate GPU-dependent work with `@spaces.GPU`.
+- Free accounts receive 5 minutes of daily GPU quota. PRO users receive 40 minutes and higher queue priority.
+
+The Space requests a 240-second maximum GPU allocation per inspection. First-time model weights are downloaded to the CPU-side cache at Space startup so that model downloads do not consume the ZeroGPU callback time.
+
+Source: https://huggingface.co/docs/hub/main/spaces-zerogpu
+
+## Why the previous attempt failed
+
+### HTTP 402
+
+The old `create_repo` call used `space_sdk="gradio"` but omitted `space_hardware`. That selected CPU Basic. The free Gradio CPU Basic restriction triggered HTTP 402. The corrected code explicitly asks for `zero-a10g`; it does not fall back to CPU Basic.
+
+If the corrected request is still rejected, inspect the returned error and verify account age/email, account good standing, and whether the account has reached the free two-ZeroGPU-Space limit. Do not silently create a paid CPU/GPU Space.
+
+### Kaggle dependency resolver warnings
+
+The old helper installed `huggingface_hub>=0.26,<1.0`, which downgraded the Hub client to 0.36.x and conflicted with the current Kaggle Transformers/Gradio packages. The new uploader no longer installs or downgrades packages. The Space has its own ZeroGPU-compatible requirements file.
 
 ## Project-specific inference assets
 
-The public GitHub Release `patchcore-inference-assets-20261213-193229` contains and previously verified:
+The public GitHub Release `patchcore-inference-assets-20261213-193229` contains:
 
-1. `141_PATCHCORE_MEMORY_BANK_FP16.npy` — 46,720 × 768 FP16 PatchCore reference vectors (~68.44 MB).
-2. `146_PATCHCORE_SUMMARY.json` — validation threshold and memory summary.
-3. `143_PATCHCORE_ANOMALY_SCORES.csv` — validation-score distribution.
-4. `144_PATCHCORE_ANOMALY_MAPS_16X16_FP16.npy` — reference maps for heatmap colour calibration.
-5. `INFERENCE_ASSET_MANIFEST.json` — file URLs, sizes and SHA-256 hashes.
+1. `141_PATCHCORE_MEMORY_BANK_FP16.npy` — 46,720 × 768 FP16 reference vectors (~68.44 MB).
+2. `146_PATCHCORE_SUMMARY.json` — validation threshold and memory metadata.
+3. `143_PATCHCORE_ANOMALY_SCORES.csv` — validation score distribution.
+4. `144_PATCHCORE_ANOMALY_MAPS_16X16_FP16.npy` — reference maps.
+5. `INFERENCE_ASSET_MANIFEST.json` — URLs, sizes and SHA-256 hashes.
 
-At Space startup, `app.py` downloads these four files plus the manifest from the public Release and verifies file size and SHA-256. It checks the memory-bank shape/dtype and validation-score columns before enabling inference.
-
-The unused DINOv2 global feature matrix is no longer required by the inference worker and is not transferred.
+At Space startup, the app downloads and verifies the assets. No MET image dataset is copied into the Space.
 
 ## Official pretrained model weights
 
-The app does not include the source model checkpoints in its Space repository. The existing inference worker loads:
+At Space startup, the app caches:
 
-- DINOv2 ViT-B/14 through `torch.hub.load("facebookresearch/dinov2", "dinov2_vitb14")`.
-- BiRefNet-HR through `AutoModelForImageSegmentation.from_pretrained("ZhengPeng7/BiRefNet_HR", trust_remote_code=True)`.
+- BiRefNet-HR from `ZhengPeng7/BiRefNet_HR` using the Hugging Face Hub.
+- DINOv2 ViT-B/14 from the official Facebook Research Torch Hub repository.
 
-Their official public repositories provide the pretrained weights at first inference, and the runtime cache is reused during the active Space container lifetime.
-
-Sources:
-- https://github.com/facebookresearch/dinov2
-- https://huggingface.co/ZhengPeng7/BiRefNet_HR
+The inference worker then loads the cached models only when the ZeroGPU callback is active. These are source-model pretrained weights, not project-trained weights.
 
 ## Inference execution
 
-The Gradio callback:
-1. Receives an uploaded image.
-2. Checks that CUDA is available.
-3. Sets `MET_INPUT_IMAGE`, `MET_PATCHCORE_DIR`, and `MET_OUTPUT_DIR`.
-4. Runs `inference_worker.py` with the same Kaggle inference logic.
-5. Displays the foreground mask, cutout, heatmap, overlay and final inspection panel.
-6. Returns the JSON report and a ZIP bundle with the inspection outputs.
+1. User uploads one artifact photograph.
+2. Gradio calls the function decorated with `@spaces.GPU(duration=240)`.
+3. The callback checks that the ZeroGPU CUDA device is available.
+4. It sets `MET_INPUT_IMAGE`, `MET_PATCHCORE_DIR`, `MET_OUTPUT_DIR`, and the BiRefNet local cache path.
+5. It executes the existing Kaggle worker in the same Python process using `runpy`, so CUDA operations stay inside the ZeroGPU allocation scope.
+6. It displays the mask, cutout, anomaly heatmap, overlay, final panel, JSON report, and ZIP report bundle.
+7. The GPU allocation is released when the callback ends.
 
-The worker still intentionally requires CUDA, as did the Kaggle inference run. A CPU Space will display the app but cannot process artifact images.
+## User-side upload actions still required
 
-## Hardware and pricing
-
-The deployment README requests `suggested_hardware: t4-small`; this is only a suggestion and does not assign hardware automatically.
-
-The user must select **NVIDIA T4 Small** in Space Settings → Hardware after uploading the code. The current published rate is $0.40/hour, with 4 vCPU, 15 GB host RAM and 16 GB GPU memory. A payment method/prepaid credits or community grant is required for dedicated GPU hardware.
-
-Important account-plan constraint: current Hugging Face docs state that ordinary Gradio/Docker compute Spaces require PRO for personal accounts on CPU Basic; eligible free personal accounts in good standing can host up to two ZeroGPU Spaces. This package is designed for a dedicated T4 and is not ZeroGPU-enabled. Check current plan eligibility before running the Kaggle create/upload cell.
-
-An upgraded GPU Space may continue running when idle. Pause it when not using it, or configure a short sleep policy, to avoid unnecessary billing.
-
-## Remaining user-side actions
-
-1. Create a Hugging Face access token with write permission for repositories/Spaces.
-2. Paste it only into `HF_TOKEN` in the Kaggle cell or helper script. Do not commit it or share the notebook with the token exposed.
-3. Run `deploy/upload_space_from_kaggle.py` from Kaggle with Internet enabled.
-4. Open the printed Space URL and wait for the Gradio build.
-5. In Space Settings → Hardware, select NVIDIA T4 Small (paid) or obtain a suitable grant.
-6. Wait for the Space restart, then upload a previously tested Kaggle artifact and compare score, threshold, validation percentile, mask and heatmap.
-7. Download the generated ZIP and check the JSON/CSV/TXT reports.
+1. Run `deploy/upload_space_from_kaggle.py` in Kaggle with Internet enabled.
+2. Enter a Hugging Face write token in `HF_TOKEN` only.
+3. Confirm the log says the target hardware is `zero-a10g`.
+4. Open the Space, wait for its first build and model-cache startup.
+5. Upload an artifact previously tested in Kaggle and compare score, threshold, percentile, mask and heatmap.
 
 ## Validation boundary
 
-GitHub Actions compiles the Python source files for syntax. This is not an end-to-end model test. The Space has not yet been deployed, and inference has not been tested on Hugging Face hardware. The first live upload and artifact test remain necessary.
+GitHub Actions checks Python syntax. It does not prove the live ZeroGPU Space builds or that the model inference succeeds under Hugging Face's runtime. The first remote image test remains necessary.
 
 ## Scientific limitation
 
-The application reports visual deviation relative to the PatchCore reference memory. It does not establish authenticity or forgery and does not output an authenticity probability.
+The app reports visual deviation relative to the PatchCore reference memory. It does not establish authenticity or forgery and does not output an authenticity probability.
