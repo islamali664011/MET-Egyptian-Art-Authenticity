@@ -1,12 +1,17 @@
-# Earlier data-acquisition stages — source not yet recovered
+# Acquisition source and reproducibility notes
 
-The project outputs contain results for these earlier stages, but the corresponding original executed code was not present in the 20-cell Kaggle history exported to GitHub:
+The earliest source cells were absent from the recovered 20-cell Kaggle execution history. The following files are therefore explicit reconstructions based on the provided run outputs, dataset schemas, and The Met's currently published API documentation:
 
-1. MET collection census and department filtering.
-2. Temporal classification and candidate selection.
-3. API image availability census and date-partition retrieval.
-4. Object metadata checkpoint retrieval and image URL extraction.
-5. Batched original-image downloader.
-6. Image quality-control census.
+- `01_met_egyptian_census.py`
+- `02_temporal_reproduction_audit.py`
+- `03_met_image_inventory.py`
+- `04_extract_object_metadata.py`
+- `05_extract_image_urls.py`
+- `06_download_public_domain_images.py`
+- `07_image_quality_control.py`
 
-Their generated CSV/JSON outputs and downloaded assets are included in the large backup Release. This folder intentionally documents the gap instead of fabricating source code.
+They are now included as actual, stage-specific source files. They are not claimed to be byte-for-byte copies of the missing historical cells. Validate output counts and reconciliation tables before substituting them for the archived run outputs.
+
+The API inventory script uses `/public/collection/v1.1/search`. The old `/v1/search` endpoint was retired on 2026-10-01. The v1.1 search API supports paging but the `offset + limit` window is capped at 10,000 per query. Recursive date partitions are used for larger sets, and all partition/root mismatches remain explicitly reported.
+
+Object metadata extraction is sequential and checkpointed. It stops immediately on HTTP 403. Do not attempt to bypass Met access controls. The URL extractor makes no API calls. The downloader filters to full-resolution original image URLs and expects the public-domain URL inventory.
