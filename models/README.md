@@ -1,7 +1,23 @@
-# Model artifacts
+# Model artifacts and provenance
 
-- BiRefNet-HR: ZhengPeng7/BiRefNet_HR
-- DINOv2: facebookresearch/dinov2_vitb14
-- Anomaly detector: project PatchCore-style cosine nearest-neighbor memory bank.
+## Foreground segmentation
+- Model: `ZhengPeng7/BiRefNet_HR`
+- Source: https://huggingface.co/ZhengPeng7/BiRefNet_HR
+- Project inference resolution: 1024 pixels, FP16 on the Kaggle Tesla T4 runs.
 
-The full model caches/checkpoints and reference arrays were included in the complete backup Release archive, not committed as ordinary Git source files. Reconstruct the Release archive to restore the exact Kaggle project directory. Use the official model repositories above for clean re-downloads when permitted.
+## Feature extractor
+- Model: `dinov2_vitb14`
+- Source: https://github.com/facebookresearch/dinov2
+- Project input resolution: 518 × 518.
+- Global representation: 768 dimensions.
+- Spatial representation: 16 × 16 × 768.
+- The pretrained backbone was frozen; no DINOv2 fine-tuning was performed.
+
+## Anomaly detector
+- PatchCore-style cosine nearest-neighbour distance over spatial DINOv2 features.
+- Reference bank: 46,720 vectors, 768 dimensions, FP16 in saved outputs.
+- The implementation uses a balanced 32-patch-per-training-image memory sample and the mean of the top 5% patch distances as the image score.
+
+Model cache/checkpoint binaries and full numerical arrays were included in the 14.89 GB GitHub Release backup, not all stored as normal browseable Git files. Reconstruct the Release archive to restore the exact Kaggle data directory. Official source repositories above provide canonical model definitions and license details.
+
+Anomaly scores express visual deviation from the reference collection, not probability of forgery.
