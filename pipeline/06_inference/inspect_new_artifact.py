@@ -55,17 +55,30 @@ ROOT = Path(
     "/kaggle/working/MET_EGYPTIAN_CENSUS_BULK"
 )
 
-# CHANGE THIS TO YOUR NEW ARTIFACT IMAGE.
+# Set MET_INPUT_IMAGE in the environment or replace the fallback path.
 IMAGE_PATH = Path(
-    "/kaggle/input/datasets/islamali23/asdsad/.jpeg"
+    os.environ.get(
+        "MET_INPUT_IMAGE",
+        "/kaggle/input/new-artifact/new_artifact.jpg"
+    )
 )
 
-# Existing models and reference data.
-FEATURE_DIR = ROOT / "120_DINOV2_FEATURE_EXTRACTION"
+# Existing project-specific inference assets.
+# For Hugging Face deployment, MET_PATCHCORE_DIR can point to the
+# downloaded asset folder instead of the original Kaggle directory.
+PATCHCORE_DIR = Path(
+    os.environ.get(
+        "MET_PATCHCORE_DIR",
+        str(ROOT / "140_PATCHCORE_ANOMALY_DETECTION")
+    )
+)
 
-PATCHCORE_DIR = ROOT / "140_PATCHCORE_ANOMALY_DETECTION"
-
-OUTPUT_ROOT = ROOT / "160_NEW_ARTIFACT_INSPECTION"
+OUTPUT_ROOT = Path(
+    os.environ.get(
+        "MET_OUTPUT_DIR",
+        str(ROOT / "160_NEW_ARTIFACT_INSPECTION")
+    )
+)
 
 MEMORY_BANK_PATH = (
     PATCHCORE_DIR / "141_PATCHCORE_MEMORY_BANK_FP16.npy"
@@ -81,10 +94,6 @@ VALIDATION_SCORES_PATH = (
 
 SPATIAL_REFERENCE_MAPS = (
     PATCHCORE_DIR / "144_PATCHCORE_ANOMALY_MAPS_16X16_FP16.npy"
-)
-
-DINO_GLOBAL_PATH = (
-    FEATURE_DIR / "120_DINOV2_GLOBAL_FEATURES_FP16.npy"
 )
 
 # Model settings
@@ -141,8 +150,7 @@ required_files = [
     MEMORY_BANK_PATH,
     PATCHCORE_SUMMARY_PATH,
     VALIDATION_SCORES_PATH,
-    SPATIAL_REFERENCE_MAPS,
-    DINO_GLOBAL_PATH
+    SPATIAL_REFERENCE_MAPS
 ]
 
 for path in required_files:
