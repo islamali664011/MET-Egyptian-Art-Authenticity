@@ -1,0 +1,56 @@
+# Default project configuration.
+# Paths are Kaggle-oriented; override with CLI arguments when running elsewhere.
+
+project:
+  name: "THE MET - Egyptian Artifact Authenticity"
+  data_source: "The Metropolitan Museum of Art Open Access"
+  department_name: "Egyptian Art"
+  department_id: 10
+  historical_cutoff_bce: 343
+  alternative_cutoff_bce: 332
+
+paths:
+  root: "/kaggle/working/MET_EGYPTIAN_CENSUS_BULK"
+  raw: "00_RAW"
+  downloaded_images: "DOWNLOADED_IMAGES"
+  quality_control: "70_DATASET_QUALITY_CONTROL"
+  segmentation: "72_BIREFNET_HR_500_FAST"
+  master_dataset: "90_MASTER_DATASET"
+  feature_extraction: "120_DINOV2_FEATURE_EXTRACTION"
+  leakage_safe_split: "130_LEAKAGE_SAFE_SPLIT"
+  patchcore: "140_PATCHCORE_ANOMALY_DETECTION"
+  new_artifact_inspection: "160_NEW_ARTIFACT_INSPECTION"
+
+models:
+  segmentation:
+    repository: "ZhengPeng7/BiRefNet_HR"
+    input_resolution: 1024
+  feature_extractor:
+    repository: "facebookresearch/dinov2"
+    model_name: "dinov2_vitb14"
+    input_resolution: 518
+    feature_dimension: 768
+    spatial_grid: [16, 16]
+  anomaly_detector:
+    method: "PatchCore-style cosine nearest-neighbor"
+    patches_per_training_image: 32
+    top_patch_fraction: 0.05
+    validation_threshold_percentile: 95
+    recorded_validation_threshold: 0.46800201386213297
+
+dataset:
+  downloaded_image_files: 10615
+  quality_control_valid_images: 10615
+  quality_control_training_ready_images: 10503
+  segmentation_unique_images: 2017
+  feature_images: 1997
+  train_images: 1460
+  validation_images: 284
+  test_images: 253
+
+safety:
+  stop_on_met_http_403: true
+  preserve_source_images: true
+  never_delete_originals: true
+  near_duplicates_are_review_flags_only: true
+  anomaly_score_is_not_authenticity_probability: true
