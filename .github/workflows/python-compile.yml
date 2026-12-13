@@ -17,4 +17,4 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile pipeline source
-        run: python -m compileall -q pipeline
+        run: python -m compileall -q pipeline models
