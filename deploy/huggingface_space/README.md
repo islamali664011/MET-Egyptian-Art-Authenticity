@@ -9,7 +9,7 @@ python_version: "3.12.12"
 app_file: app.py
 hardware: zero-a10g
 startup_duration_timeout: 60m
-short_description: Egyptian artifact visual anomaly inspection using free ZeroGPU.
+short_description: Egyptian artifact visual anomaly inspection.
 tags:
   - archaeology
   - cultural-heritage
