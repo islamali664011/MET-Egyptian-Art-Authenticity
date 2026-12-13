@@ -98,6 +98,22 @@ except Exception as exc:
 
 print("Space repository:", space_url)
 
+# If the Space already existed, explicitly request ZeroGPU as well.
+try:
+    runtime = api.get_space_runtime(repo_id=space_id)
+    if getattr(runtime, "hardware", None) != SPACE_HARDWARE:
+        runtime = api.request_space_hardware(
+            repo_id=space_id,
+            hardware=SPACE_HARDWARE,
+        )
+    print("Requested ZeroGPU hardware:", SPACE_HARDWARE)
+except Exception as exc:
+    raise RuntimeError(
+        "The Space repository exists, but ZeroGPU hardware could not be set. "
+        "Check the account's ZeroGPU eligibility and free-space limit. "
+        + str(exc)
+    ) from exc
+
 api.upload_folder(
     repo_id=space_id,
     repo_type="space",
