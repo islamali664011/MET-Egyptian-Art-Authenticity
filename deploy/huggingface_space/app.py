@@ -168,6 +168,9 @@ def prepare_official_model_caches() -> dict:
     os.environ["HF_HOME"] = str(hf_home)
     os.environ["TORCH_HOME"] = str(torch_home)
 
+    # Import after HF_HOME is configured so the Hub client uses this cache.
+    from huggingface_hub import snapshot_download
+
     birefnet_path = snapshot_download(
         repo_id="ZhengPeng7/BiRefNet_HR",
         cache_dir=str(hf_home / "hub"),
