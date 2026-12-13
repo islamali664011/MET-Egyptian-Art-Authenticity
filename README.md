@@ -228,6 +228,15 @@ The Release archives are a full backup, not individual files visible in the Code
 
 ## 11. Hugging Face application deployment
 
+### Free ZeroGPU deployment
+
+The deployment package is configured for Hugging Face ZeroGPU (hardware identifier `zero-a10g`), not a paid T4. The inference callback uses `@spaces.GPU`, so the shared GPU is allocated only while a new artifact is inspected. The package uses Python 3.12.12 and PyTorch 2.8.0+, as required by the current ZeroGPU compatibility guide.
+
+Eligible free personal accounts can host up to two ZeroGPU Spaces and receive 5 minutes of GPU quota per day. See [the ZeroGPU deployment guide](deploy/README.md) and [the current readiness audit](docs/HUGGINGFACE_DEPLOYMENT_READINESS.md).
+
+Run `deploy/upload_space_from_kaggle.py` in Kaggle with a Hugging Face write token entered only in the `HF_TOKEN` variable. The uploader explicitly creates/configures the Space on `zero-a10g` and does not fall back to CPU Basic or paid hardware.
+
+
 A separate Gradio Space package is prepared under [deploy/huggingface_space](deploy/huggingface_space/). It runs the existing inference worker, downloads and SHA-256 verifies the four PatchCore reference assets from the dedicated GitHub Release, and fetches the official pretrained DINOv2 and BiRefNet-HR weights at runtime. It does not upload the museum image collection or the full project archive.
 
 To create and upload the Space from Kaggle, follow [deploy/README.md](deploy/README.md) and run [deploy/upload_space_from_kaggle.py](deploy/upload_space_from_kaggle.py) after adding a Hugging Face write token to the HF_TOKEN variable in the Kaggle cell only.
