@@ -1188,8 +1188,10 @@ def extract_features(batch):
                 f"Unexpected patch token count: {number_of_patches}"
             )
 
-        # Preserve location of local features.
-        patch_tokens = "<REDACTED>"
+        # Preserve the pretrained DINOv2 normalized patch descriptors.
+        patch_tokens = output["x_norm_patchtokens"].float()
+
+        patch_tokens = F.normalize(
             patch_tokens,
             p=2,
             dim=-1
