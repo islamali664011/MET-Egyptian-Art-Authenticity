@@ -4,11 +4,12 @@ emoji: 🏺
 colorFrom: yellow
 colorTo: green
 sdk: gradio
-python_version: "3.11"
+sdk_version: 6.30.0
+python_version: "3.12.12"
 app_file: app.py
-startup_duration_timeout: 45m
-suggested_hardware: t4-small
-short_description: Foreground segmentation and visual anomaly inspection of Egyptian artifacts.
+hardware: zero-a10g
+startup_duration_timeout: 60m
+short_description: Egyptian artifact visual anomaly inspection using free ZeroGPU.
 tags:
   - archaeology
   - cultural-heritage
@@ -20,31 +21,31 @@ tags:
 
 # The MET — Egyptian Artifact Visual Inspection
 
-This Space runs the project's existing single-image inspection pipeline:
+This Space is configured for **Hugging Face ZeroGPU**. The GPU is allocated only during the artifact inspection callback by the \`@spaces.GPU\` decorator.
+
+## Pipeline
 
 1. BiRefNet-HR foreground segmentation.
 2. DINOv2 ViT-B/14 global and 16×16 spatial feature extraction.
 3. PatchCore-style cosine nearest-neighbour comparison against the project's reference memory.
-4. Anomaly heatmap, overlay and downloadable inspection report.
+4. Anomaly heatmap, overlay and downloadable report.
 
 ## Reference assets
 
-The four compact project-specific PatchCore assets are downloaded from the public GitHub Release and verified against SHA-256 values in its manifest:
+The four project-specific PatchCore files are downloaded from the public GitHub Release and verified against SHA-256 hashes in its manifest:
 
 https://github.com/islamali664011/MET-Egyptian-Art-Authenticity/releases/tag/patchcore-inference-assets-20261213-193229
 
-Official pretrained weights are downloaded at runtime from:
+The official pretrained model weights are fetched from:
 
 - DINOv2: https://github.com/facebookresearch/dinov2
 - BiRefNet-HR: https://huggingface.co/ZhengPeng7/BiRefNet_HR
 
-No full MET image collection is copied into this Space.
+The complete MET image collection is not copied into the Space.
 
-## Hardware
+## ZeroGPU
 
-CUDA is required. Select NVIDIA T4 Small or better in Space Settings → Hardware. The suggested_hardware field is a recommendation only and does not assign hardware automatically.
-
-Hugging Face currently lists T4 Small at $0.40/hour. Pause or downgrade the Space when it is not in use to avoid ongoing GPU charges.
+ZeroGPU dynamically allocates a shared NVIDIA RTX Pro 6000 Blackwell GPU only while the inspection function runs. Free personal accounts in good standing can host up to two ZeroGPU Spaces and currently receive 5 minutes of GPU quota per day. Queue time and quota availability can affect response time.
 
 ## Scientific limitation
 
