@@ -52,8 +52,10 @@ def department_id_for_egyptian_art(session):
     raise RuntimeError("Egyptian Art department not found.")
 
 
-def root_total(session, base_params):
-    payload = get_json(session, SEARCH, base_params)
+def root_total(session, base_params, date_begin, date_end):
+    params = dict(base_params)
+    params.update({"dateBegin": int(date_begin), "dateEnd": int(date_end)})
+    payload = get_json(session, SEARCH, params)
     return int(payload.get("total", 0))
 
 
@@ -127,7 +129,7 @@ def get_partition(session, base_params, label, date_begin, date_end,
 
 def run_inventory(session, base_params, label, begin, end,
                   limit, pause, out):
-    raw_total = root_total(session, base_params)
+    raw_total = root_total(session, base_params, begin, end)
     pages_log = []
     leaves_log = []
 
