@@ -25,3 +25,15 @@ The 14.89 GB Release was created by archiving `/kaggle/working/MET_EGYPTIAN_CENS
 If exact checkpoint preservation is required, export the cached weights as a separate backup asset and record their SHA-256 hashes. Do not copy the 14.89 GB image directory again just to save model weights.
 
 No model weights are committed to ordinary Git history here.
+
+
+## Re-fetching pretrained checkpoints
+
+The checkpoint files are not assumed to be part of the Kaggle project Release because Torch Hub and Hugging Face caches typically live outside the project root. Restore them separately when needed:
+
+```bash
+python models/download_pretrained_weights.py \
+  --output-dir /path/to/MET-model-weights
+```
+
+The script downloads the DINOv2 ViT-B/14 checkpoint from the official DINOv2 model file host and the BiRefNet-HR repository snapshot from Hugging Face. It writes `MODEL_CHECKPOINT_MANIFEST.json` with file sizes and SHA-256 hashes. Check available storage before running, and preserve the manifest with the model files.
