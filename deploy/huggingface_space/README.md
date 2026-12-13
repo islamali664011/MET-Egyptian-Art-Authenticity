@@ -6,6 +6,7 @@ colorTo: green
 sdk: gradio
 python_version: "3.11"
 app_file: app.py
+startup_duration_timeout: 45m
 suggested_hardware: t4-small
 short_description: Foreground segmentation and visual anomaly inspection of Egyptian artifacts.
 tags:
