@@ -691,7 +691,7 @@ with torch.inference_mode():
         dim=1
     )
 
-    patch_tokens = "<REDACTED>"
+    patch_tokens = F.normalize(
         dino_output["x_norm_patchtokens"].float(),
         p=2,
         dim=-1
