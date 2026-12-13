@@ -2,81 +2,84 @@
 
 Audit date: 2026-12-13
 
-## Decision
+## Current status
 
-**The GitHub research repository is organized and its Python files pass a syntax-compilation check, but it is not yet a deployable Hugging Face Space.** Do not upload the entire repository or the 14.89 GB backup archive as the Space application.
+**The Gradio Space source package is now prepared in GitHub and passed Python syntax validation. The Space has not yet been created or uploaded to the user's Hugging Face account.** That final action requires the user's Hugging Face write token to be entered in Kaggle.
 
-## What is present in GitHub
+## Prepared deployment package
 
-- Stage-organized acquisition, segmentation, dataset, feature, leakage-safe split, PatchCore, and single-image inference scripts.
-- Root requirements and project configuration.
-- Model provenance documentation and a script that can re-download public pretrained weights.
-- A 14.89 GB full-project backup in the GitHub Release, split into ten sequential TAR assets.
-- A GitHub Actions syntax check. The current `main` head `8fe3ea8ebd45246ed2ba9ffd6d2d1aad912a41e4` passed `python -m compileall -q pipeline models`.
+Location: `deploy/huggingface_space/`
 
-The compile workflow checks Python syntax only. It does not run inference, check the availability of model weights, load the PatchCore memory bank, or test a web interface.
+- `README.md` — Hugging Face Space metadata, runtime and scientific limitations.
+- `app.py` — Gradio upload interface, PatchCore asset download/verification, worker invocation, image outputs and downloadable report bundle.
+- `inference_worker.py` — copy of the Kaggle-tested single-artifact inspection pipeline, using environment variables for the input image, PatchCore asset directory and output folder.
+- `requirements.txt` — CUDA PyTorch 2.5.1 / torchvision 0.20.1, Gradio, Transformers and BiRefNet dependencies.
 
-## Model-weight status
+The Kaggle upload helper is `deploy/upload_space_from_kaggle.py`. It clones this public GitHub repository, creates a Gradio Space, uploads only the four Space source files and verifies their remote presence. The Hugging Face token is a placeholder in the committed helper; the user must paste the real token into the Kaggle cell only.
 
-**The actual pretrained weight files are not committed in the GitHub repository's `models/` directory.** That directory contains `README.md` and `download_pretrained_weights.py`. The latter is a downloader, not a copy of the model weights.
+## Project-specific inference assets
 
-The project used:
-- DINOv2 ViT-B/14 checkpoint (the Kaggle run log showed a 330 MB download).
-- BiRefNet-HR checkpoint from `ZhengPeng7/BiRefNet_HR`.
+The public GitHub Release `patchcore-inference-assets-20261213-193229` contains and previously verified:
 
-The Kaggle backup was made from `MET_EGYPTIAN_CENSUS_BULK`. Torch Hub and Hugging Face model caches normally live outside that folder. Therefore do not assume those caches are contained in the ten Release TAR parts. The official public model repositories can be used to download the weights at Space startup, or the checkpoint downloader can be used to create a separate, versioned model bundle.
+1. `141_PATCHCORE_MEMORY_BANK_FP16.npy` — 46,720 × 768 FP16 PatchCore reference vectors (~68.44 MB).
+2. `146_PATCHCORE_SUMMARY.json` — validation threshold and memory summary.
+3. `143_PATCHCORE_ANOMALY_SCORES.csv` — validation-score distribution.
+4. `144_PATCHCORE_ANOMALY_MAPS_16X16_FP16.npy` — reference maps for heatmap colour calibration.
+5. `INFERENCE_ASSET_MANIFEST.json` — file URLs, sizes and SHA-256 hashes.
 
-## Inference assets needed at runtime
+At Space startup, `app.py` downloads these four files plus the manifest from the public Release and verifies file size and SHA-256. It checks the memory-bank shape/dtype and validation-score columns before enabling inference.
 
-The current Kaggle inference script expects the following files under the original project root:
+The unused DINOv2 global feature matrix is no longer required by the inference worker and is not transferred.
 
-- `140_PATCHCORE_ANOMALY_DETECTION/141_PATCHCORE_MEMORY_BANK_FP16.npy` — reference memory bank (reported about 68.44 MB).
-- `140_PATCHCORE_ANOMALY_DETECTION/146_PATCHCORE_SUMMARY.json` — reference memory count and validation-derived threshold.
-- `140_PATCHCORE_ANOMALY_DETECTION/143_PATCHCORE_ANOMALY_SCORES.csv` — validation score distribution used for percentile reporting.
-- `140_PATCHCORE_ANOMALY_DETECTION/144_PATCHCORE_ANOMALY_MAPS_16X16_FP16.npy` — used to set heatmap colour scaling.
-- `120_DINOV2_FEATURE_EXTRACTION/120_DINOV2_GLOBAL_FEATURES_FP16.npy` — currently required by the script's file-existence check, although the new-image anomaly score does not use its contents.
+## Official pretrained model weights
 
-These files are in the project backup area, not as normal, individually addressable files in the GitHub Code tree. For Hugging Face deployment, place only the required compact inference assets in a dedicated Hugging Face Dataset or Model repository, rather than downloading and extracting the complete image archive inside the Space.
+The app does not include the source model checkpoints in its Space repository. The existing inference worker loads:
 
-## Why the current inference script is not directly deployable
+- DINOv2 ViT-B/14 through `torch.hub.load("facebookresearch/dinov2", "dinov2_vitb14")`.
+- BiRefNet-HR through `AutoModelForImageSegmentation.from_pretrained("ZhengPeng7/BiRefNet_HR", trust_remote_code=True)`.
 
-File: `pipeline/06_inference/inspect_new_artifact.py`
+Their official public repositories provide the pretrained weights at first inference, and the runtime cache is reused during the active Space container lifetime.
 
-1. It contains Kaggle-only absolute paths under `/kaggle/working` and a fixed test input path under `/kaggle/input`.
-2. It creates outputs under the Kaggle project directory.
-3. It executes at module import; inference is not exposed as a reusable callable function for a web interface.
-4. It deliberately raises an error when CUDA is unavailable.
-5. It uses CUDA autocast unconditionally.
-6. It expects the memory bank, summary, validation-score file, reference anomaly maps, and an unused global-feature file at fixed locations.
-7. The current GitHub repository does not contain a root-level `app.py` or Hugging Face Space README YAML metadata.
+Sources:
+- https://github.com/facebookresearch/dinov2
+- https://huggingface.co/ZhengPeng7/BiRefNet_HR
 
-Therefore the inference logic must be refactored into a reusable engine with configurable asset paths and a function such as `inspect_artifact(image)`. A separate `app.py` should provide the Gradio interface.
+## Inference execution
 
-## Required Hugging Face Space structure
+The Gradio callback:
+1. Receives an uploaded image.
+2. Checks that CUDA is available.
+3. Sets `MET_INPUT_IMAGE`, `MET_PATCHCORE_DIR`, and `MET_OUTPUT_DIR`.
+4. Runs `inference_worker.py` with the same Kaggle inference logic.
+5. Displays the foreground mask, cutout, heatmap, overlay and final inspection panel.
+6. Returns the JSON report and a ZIP bundle with the inspection outputs.
 
-The deployment repository should be a small, separate Space repository containing:
+The worker still intentionally requires CUDA, as did the Kaggle inference run. A CPU Space will display the app but cannot process artifact images.
 
-- `README.md` with the Space YAML front matter (`sdk: gradio`, `app_file: app.py`, title/metadata).
-- `app.py` — upload UI, model initialisation, callback, output display and report download.
-- `inference.py` — reusable segmentation, feature extraction, PatchCore scoring and report generation functions.
-- `requirements.txt` — compatible pinned dependencies, including the app UI and model/runtime requirements.
-- Small configuration file for asset-repository ID, model IDs, image resolution and threshold source.
+## Hardware and pricing
 
-Keep the research pipeline and training scripts in this GitHub repository. The Space only needs the inference engine, UI, model access, and reference assets.
+The deployment README requests `suggested_hardware: t4-small`; this is only a suggestion and does not assign hardware automatically.
 
-## Hardware note
+The user must select **NVIDIA T4 Small** in Space Settings → Hardware after uploading the code. The current published rate is $0.40/hour, with 4 vCPU, 15 GB host RAM and 16 GB GPU memory. A payment method/prepaid credits or community grant is required for dedicated GPU hardware.
 
-The current inference script requires a GPU. It cannot run on a CPU-only Space without modification. The official Hugging Face Spaces GPU documentation currently lists T4 small with 16 GB GPU memory; its published rate is $0.40 per hour. The Kaggle test used a Tesla T4 with 14.56 GB reported GPU memory. Check current billing and hardware availability before enabling a paid GPU.
+Important account-plan constraint: current Hugging Face docs state that ordinary Gradio/Docker compute Spaces require PRO for personal accounts on CPU Basic; eligible free personal accounts in good standing can host up to two ZeroGPU Spaces. This package is designed for a dedicated T4 and is not ZeroGPU-enabled. Check current plan eligibility before running the Kaggle create/upload cell.
 
-## Remaining work before deployment
+An upgraded GPU Space may continue running when idle. Pause it when not using it, or configure a short sleep policy, to avoid unnecessary billing.
 
-1. Re-download or export the DINOv2 and BiRefNet-HR weight files and record SHA-256 hashes.
-2. Extract only the required PatchCore memory, summary, validation scores, and reference anomaly maps from the project backup and upload them to a dedicated Hugging Face Dataset/Model repository.
-3. Refactor the inference script to be import-safe and path-configurable.
-4. Add a Gradio `app.py` and Space README metadata.
-5. Pin and verify compatible dependencies/hardware.
-6. Run an end-to-end test on the Space with a new image, compare the score with the Kaggle result, and verify report/heatmap outputs.
+## Remaining user-side actions
+
+1. Create a Hugging Face access token with write permission for repositories/Spaces.
+2. Paste it only into `HF_TOKEN` in the Kaggle cell or helper script. Do not commit it or share the notebook with the token exposed.
+3. Run `deploy/upload_space_from_kaggle.py` from Kaggle with Internet enabled.
+4. Open the printed Space URL and wait for the Gradio build.
+5. In Space Settings → Hardware, select NVIDIA T4 Small (paid) or obtain a suitable grant.
+6. Wait for the Space restart, then upload a previously tested Kaggle artifact and compare score, threshold, validation percentile, mask and heatmap.
+7. Download the generated ZIP and check the JSON/CSV/TXT reports.
+
+## Validation boundary
+
+GitHub Actions compiles the Python source files for syntax. This is not an end-to-end model test. The Space has not yet been deployed, and inference has not been tested on Hugging Face hardware. The first live upload and artifact test remain necessary.
 
 ## Scientific limitation
 
-Even after deployment, the application reports visual anomaly relative to the reference collection. It does not establish authenticity or forgery and does not output an authenticity probability.
+The application reports visual deviation relative to the PatchCore reference memory. It does not establish authenticity or forgery and does not output an authenticity probability.
