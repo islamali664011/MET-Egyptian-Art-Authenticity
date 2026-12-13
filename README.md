@@ -48,13 +48,21 @@ The repository is independent of The Met and does not imply Museum endorsement.
 │   │   ├── patchcore.py
 │   │   └── visualize_patchcore_results.py
 │   └── 06_inference/inspect_new_artifact.py
+├── deploy/
+│   ├── README.md
+│   ├── upload_space_from_kaggle.py
+│   └── huggingface_space/
+│       ├── README.md
+│       ├── app.py
+│       ├── inference_worker.py
+│       └── requirements.txt
 └── source/
     ├── recovered_kaggle_project.ipynb
     ├── recovered_kaggle_project.py
     └── README.md
 ```
 
-The preferred source is the stage-specific code under `pipeline/`. The monolithic files in `source/` are historical exports retained for traceability; they contain duplicate and diagnostic cells and are not the main application entry point.
+The preferred research source is the stage-specific code under `pipeline/`. The Gradio deployment package is under `deploy/huggingface_space/`; `deploy/upload_space_from_kaggle.py` creates a separate Hugging Face Space and uploads only those four files. The monolithic files in `source/` are historical exports retained for traceability; they are not the main application entry point.
 
 ## 3. Source provenance: recovered vs. reconstructed
 
@@ -217,7 +225,18 @@ The 14.89 GB Kaggle project directory was uploaded as ten sequential TAR assets 
 
 The Release archives are a full backup, not individual files visible in the Code tab. Download all ten parts in numerical order, concatenate, and extract them to restore the original Kaggle project directory. Commands are documented in [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md).
 
-## 11. Limitations
+
+## 11. Hugging Face application deployment
+
+A separate Gradio Space package is prepared under [deploy/huggingface_space](deploy/huggingface_space/). It runs the existing inference worker, downloads and SHA-256 verifies the four PatchCore reference assets from the dedicated GitHub Release, and fetches the official pretrained DINOv2 and BiRefNet-HR weights at runtime. It does not upload the museum image collection or the full project archive.
+
+To create and upload the Space from Kaggle, follow [deploy/README.md](deploy/README.md) and run [deploy/upload_space_from_kaggle.py](deploy/upload_space_from_kaggle.py) after adding a Hugging Face write token to the HF_TOKEN variable in the Kaggle cell only.
+
+**Hardware and billing:** the inference code requires CUDA. Select NVIDIA T4 Small or better in Space Settings → Hardware. Hugging Face currently lists T4 Small at $0.40/hour. The suggested_hardware metadata does not automatically assign paid hardware. Pause or downgrade the Space when it is not being used. Regular Gradio compute Spaces require PRO for personal accounts on CPU Basic; eligible free personal accounts have a separate ZeroGPU allowance, but this T4 deployment package is not ZeroGPU-enabled.
+
+The source files are prepared and syntax-checked. The Space itself is not yet created in the user's Hugging Face account; that final upload requires the user's Hugging Face write token in Kaggle.
+
+## 12. Limitations
 
 - The reference data is not a labeled corpus of authentic and forged objects.
 - High anomaly score means visual deviation from the training memory, not forgery.
