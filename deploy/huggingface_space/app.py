@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import os
+import runpy
 import shutil
-import subprocess
-import sys
 import uuid
 import zipfile
 from pathlib import Path
@@ -14,93 +14,117 @@ import gradio as gr
 import numpy as np
 import pandas as pd
 import requests
+import spaces
 import torch
 from PIL import Image
+from huggingface_hub import snapshot_download
 
 APP_DIR = Path(__file__).resolve().parent
 WORKER = APP_DIR / "inference_worker.py"
-MANIFEST_URL = (
+
+RELEASE_MANIFEST_URL = (
     "https://github.com/islamali664011/"
     "MET-Egyptian-Art-Authenticity/releases/download/"
     "patchcore-inference-assets-20261213-193229/"
     "INFERENCE_ASSET_MANIFEST.json"
 )
+
 ASSET_DIR = Path(os.environ.get("MET_ASSET_DIR", "/tmp/met_patchcore_reference"))
 UPLOAD_DIR = Path("/tmp/met_uploaded_inputs")
 OUTPUT_BASE = Path("/tmp/met_inspection_outputs")
+MODEL_CACHE = Path("/tmp/met_source_model_cache")
+
 REQUIRED = {
     "141_PATCHCORE_MEMORY_BANK_FP16.npy",
     "146_PATCHCORE_SUMMARY.json",
     "143_PATCHCORE_ANOMALY_SCORES.csv",
     "144_PATCHCORE_ANOMALY_MAPS_16X16_FP16.npy",
 }
-for folder in (ASSET_DIR, UPLOAD_DIR, OUTPUT_BASE):
+
+for folder in (ASSET_DIR, UPLOAD_DIR, OUTPUT_BASE, MODEL_CACHE):
     folder.mkdir(parents=True, exist_ok=True)
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(4 * 1024 * 1024), b""):
-            h.update(block)
-    return h.hexdigest()
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(4 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def download(url: str, destination: Path) -> None:
     temp = destination.with_suffix(destination.suffix + ".part")
     with requests.get(url, stream=True, timeout=(30, 300)) as response:
         response.raise_for_status()
-        with open(temp, "wb") as f:
+        with open(temp, "wb") as output:
             for block in response.iter_content(4 * 1024 * 1024):
                 if block:
-                    f.write(block)
+                    output.write(block)
     if temp.stat().st_size == 0:
         temp.unlink(missing_ok=True)
         raise RuntimeError(f"Empty download: {destination.name}")
     os.replace(temp, destination)
 
 
-def prepare_assets() -> dict:
+def prepare_reference_assets() -> dict:
     manifest_path = ASSET_DIR / "INFERENCE_ASSET_MANIFEST.json"
     if not manifest_path.exists():
-        download(MANIFEST_URL, manifest_path)
+        download(RELEASE_MANIFEST_URL, manifest_path)
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    records = {x["filename"]: x for x in manifest.get("assets", [])}
+    records = {
+        item["filename"]: item
+        for item in manifest.get("assets", [])
+    }
     missing = REQUIRED - set(records)
     if missing:
-        raise RuntimeError("Missing manifest entries: " + ", ".join(sorted(missing)))
+        raise RuntimeError(
+            "Missing manifest entries: " + ", ".join(sorted(missing))
+        )
 
     paths = {}
     for name in sorted(REQUIRED):
-        record = records[name]
+        item = records[name]
         path = ASSET_DIR / name
+        expected_size = int(item["size_bytes"])
+        expected_hash = item["sha256"]
+
         valid = (
             path.is_file()
-            and path.stat().st_size == int(record["size_bytes"])
-            and sha256_file(path) == record["sha256"]
+            and path.stat().st_size == expected_size
+            and sha256_file(path) == expected_hash
         )
         if not valid:
             path.unlink(missing_ok=True)
-            download(record["download_url"], path)
-        if path.stat().st_size != int(record["size_bytes"]):
+            download(item["download_url"], path)
+
+        if path.stat().st_size != expected_size:
             raise RuntimeError(f"Size mismatch: {name}")
-        if sha256_file(path) != record["sha256"]:
+        if sha256_file(path) != expected_hash:
             path.unlink(missing_ok=True)
             raise RuntimeError(f"SHA256 mismatch: {name}")
         paths[name] = path
 
-    bank = np.load(paths["141_PATCHCORE_MEMORY_BANK_FP16.npy"],
-                   mmap_mode="r", allow_pickle=False)
+    bank = np.load(
+        paths["141_PATCHCORE_MEMORY_BANK_FP16.npy"],
+        mmap_mode="r",
+        allow_pickle=False,
+    )
     if bank.shape != (46720, 768) or bank.dtype != np.float16:
-        raise RuntimeError(f"Unexpected memory bank: {bank.shape}, {bank.dtype}")
+        raise RuntimeError(
+            f"Unexpected memory bank: {bank.shape}, {bank.dtype}"
+        )
     del bank
 
-    maps = np.load(paths["144_PATCHCORE_ANOMALY_MAPS_16X16_FP16.npy"],
-                   mmap_mode="r", allow_pickle=False)
-    if maps.ndim != 3 or maps.shape[1:] != (16, 16):
-        raise RuntimeError(f"Unexpected reference map shape: {maps.shape}")
+    maps = np.load(
+        paths["144_PATCHCORE_ANOMALY_MAPS_16X16_FP16.npy"],
+        mmap_mode="r",
+        allow_pickle=False,
+    )
     map_shape = list(maps.shape)
+    if maps.ndim != 3 or maps.shape[1:] != (16, 16):
+        raise RuntimeError(f"Unexpected map shape: {maps.shape}")
     del maps
 
     summary = json.loads(
@@ -110,10 +134,13 @@ def prepare_assets() -> dict:
 
     scores = pd.read_csv(paths["143_PATCHCORE_ANOMALY_SCORES.csv"])
     if not {"split", "anomaly_score"}.issubset(scores.columns):
-        raise RuntimeError("Unexpected validation-score columns.")
+        raise RuntimeError("Unexpected validation score columns.")
+
     validation = pd.to_numeric(
-        scores.loc[scores["split"].astype(str).str.lower() == "validation",
-                   "anomaly_score"],
+        scores.loc[
+            scores["split"].astype(str).str.lower() == "validation",
+            "anomaly_score",
+        ],
         errors="coerce",
     ).dropna()
     if len(validation) == 0:
@@ -127,23 +154,73 @@ def prepare_assets() -> dict:
     }
 
 
+def prepare_official_model_caches() -> dict:
+    """
+    Download source model files during CPU startup, before ZeroGPU is requested.
+    The worker will load these cached weights only when its decorated function
+    has been allocated a ZeroGPU device.
+    """
+    hf_home = MODEL_CACHE / "huggingface"
+    torch_home = MODEL_CACHE / "torch"
+    hf_home.mkdir(parents=True, exist_ok=True)
+    torch_home.mkdir(parents=True, exist_ok=True)
+
+    os.environ["HF_HOME"] = str(hf_home)
+    os.environ["TORCH_HOME"] = str(torch_home)
+
+    birefnet_path = snapshot_download(
+        repo_id="ZhengPeng7/BiRefNet_HR",
+        cache_dir=str(hf_home / "hub"),
+    )
+    os.environ["MET_BIREFNET_MODEL_DIR"] = str(birefnet_path)
+
+    # Resolve/download DINOv2 source code and its official checkpoint on CPU.
+    # Drop the CPU model immediately; the worker loads it onto ZeroGPU on demand.
+    cpu_model = torch.hub.load(
+        "facebookresearch/dinov2",
+        "dinov2_vitb14",
+        trust_repo=True,
+    )
+    del cpu_model
+    gc.collect()
+
+    return {
+        "birefnet_cache": str(birefnet_path),
+        "torch_cache": str(torch_home),
+        "dinov2_prefetch": "completed",
+    }
+
+
+ASSET_ERROR = None
+MODEL_CACHE_ERROR = None
+
 try:
-    ASSET_INFO = prepare_assets()
-    ASSET_ERROR = None
+    ASSET_INFO = prepare_reference_assets()
 except Exception as exc:
     ASSET_INFO = None
     ASSET_ERROR = str(exc)
 
+try:
+    MODEL_CACHE_INFO = prepare_official_model_caches()
+except Exception as exc:
+    MODEL_CACHE_INFO = None
+    MODEL_CACHE_ERROR = str(exc)
 
+
+@spaces.GPU(duration=240)
 def inspect_artifact(uploaded_path: str):
+    """Request ZeroGPU only while the GPU inference worker is executing."""
     if not uploaded_path:
         raise gr.Error("Upload an artifact photograph first.")
     if ASSET_ERROR:
         raise gr.Error("PatchCore assets failed validation: " + ASSET_ERROR)
+    if MODEL_CACHE_ERROR:
+        raise gr.Error("Official model cache setup failed: " + MODEL_CACHE_ERROR)
+
     if not torch.cuda.is_available():
         raise gr.Error(
-            "This inference pipeline requires CUDA. Select NVIDIA T4 Small "
-            "or better in Space Settings → Hardware, then restart the Space."
+            "ZeroGPU was not allocated. Check that this Space uses "
+            "zero-a10g hardware and that your daily quota is available."
         )
 
     source = Path(uploaded_path)
@@ -157,69 +234,77 @@ def inspect_artifact(uploaded_path: str):
     shutil.copy2(source, input_path)
 
     try:
-        with Image.open(input_path) as im:
-            im.verify()
-        with Image.open(input_path) as im:
-            if im.width < 32 or im.height < 32:
+        with Image.open(input_path) as image:
+            image.verify()
+        with Image.open(input_path) as image:
+            if image.width < 32 or image.height < 32:
                 raise ValueError("Image dimensions are too small.")
     except Exception as exc:
         raise gr.Error(f"Invalid image: {exc}") from exc
 
-    env = os.environ.copy()
-    env.update({
-        "MET_INPUT_IMAGE": str(input_path),
-        "MET_PATCHCORE_DIR": str(ASSET_DIR),
-        "MET_OUTPUT_DIR": str(output_root),
-        "PYTHONUNBUFFERED": "1",
-        "MPLBACKEND": "Agg",
-        "TOKENIZERS_PARALLELISM": "false",
-    })
-
-    try:
-        result = subprocess.run(
-            [sys.executable, "-u", str(WORKER)],
-            cwd=str(APP_DIR),
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=1200,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise gr.Error("Inspection timed out after 20 minutes. Check Space Logs.") from exc
-
-    log = result.stdout or ""
-    if result.returncode != 0:
-        raise gr.Error(
-            "Inference failed. Open the Space Logs for details.\n\n" + log[-9000:]
-        )
-
-    folders = [p for p in output_root.iterdir() if p.is_dir()]
-    if not folders:
-        raise gr.Error("Inference ended without creating an output folder.")
-    out = max(folders, key=lambda p: p.stat().st_mtime)
-
-    files = {
-        "mask": out / "01_ARTIFACT_MASK.png",
-        "cutout": out / "02_FOREGROUND_CUTOUT.png",
-        "heatmap": out / "03_ANOMALY_HEATMAP.png",
-        "overlay": out / "04_ANOMALY_OVERLAY.png",
-        "panel": out / "11_FINAL_INSPECTION_PANEL.png",
-        "json": out / "08_ARTIFACT_INSPECTION_REPORT.json",
-        "csv": out / "09_ARTIFACT_INSPECTION_REPORT.csv",
-        "txt": out / "10_ARTIFACT_INSPECTION_REPORT.txt",
+    # Execute the existing Kaggle inference pipeline inside this process so
+    # the @spaces.GPU allocation covers all CUDA operations.
+    old_environment = {
+        "MET_INPUT_IMAGE": os.environ.get("MET_INPUT_IMAGE"),
+        "MET_PATCHCORE_DIR": os.environ.get("MET_PATCHCORE_DIR"),
+        "MET_OUTPUT_DIR": os.environ.get("MET_OUTPUT_DIR"),
+        "HF_HOME": os.environ.get("HF_HOME"),
+        "TORCH_HOME": os.environ.get("TORCH_HOME"),
     }
-    missing = [name for name, path in files.items() if not path.is_file()]
-    if missing:
-        raise gr.Error("Missing inference output files: " + ", ".join(missing))
 
-    report = json.loads(files["json"].read_text(encoding="utf-8"))
-    p = report["patchcore"]
-    score = float(p["anomaly_score"])
-    threshold = float(p["validation_threshold"])
-    percentile = float(p["validation_percentile"])
-    decision = str(p["decision"])
+    os.environ["MET_INPUT_IMAGE"] = str(input_path)
+    os.environ["MET_PATCHCORE_DIR"] = str(ASSET_DIR)
+    os.environ["MET_OUTPUT_DIR"] = str(output_root)
+
+    worker_namespace = None
+    try:
+        worker_namespace = runpy.run_path(
+            str(WORKER),
+            run_name="__main__",
+        )
+    except Exception as exc:
+        raise gr.Error(
+            "Inference worker failed. Check the Space Logs.\n"
+            + str(exc)
+        ) from exc
+    finally:
+        worker_namespace = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        for key, value in old_environment.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    folders = [path for path in output_root.iterdir() if path.is_dir()]
+    if not folders:
+        raise gr.Error("Inference completed without creating a report.")
+    result_dir = max(folders, key=lambda path: path.stat().st_mtime)
+
+    outputs = {
+        "mask": result_dir / "01_ARTIFACT_MASK.png",
+        "cutout": result_dir / "02_FOREGROUND_CUTOUT.png",
+        "heatmap": result_dir / "03_ANOMALY_HEATMAP.png",
+        "overlay": result_dir / "04_ANOMALY_OVERLAY.png",
+        "panel": result_dir / "11_FINAL_INSPECTION_PANEL.png",
+        "json": result_dir / "08_ARTIFACT_INSPECTION_REPORT.json",
+        "csv": result_dir / "09_ARTIFACT_INSPECTION_REPORT.csv",
+        "txt": result_dir / "10_ARTIFACT_INSPECTION_REPORT.txt",
+    }
+
+    missing = [name for name, path in outputs.items() if not path.is_file()]
+    if missing:
+        raise gr.Error("Missing output files: " + ", ".join(missing))
+
+    report = json.loads(outputs["json"].read_text(encoding="utf-8"))
+    patchcore = report["patchcore"]
+    score = float(patchcore["anomaly_score"])
+    threshold = float(patchcore["validation_threshold"])
+    percentile = float(patchcore["validation_percentile"])
+    decision = str(patchcore["decision"])
+
     summary = (
         f"Anomaly score: {score:.6f}\n"
         f"Reference threshold: {threshold:.6f}\n"
@@ -231,16 +316,16 @@ def inspect_artifact(uploaded_path: str):
 
     bundle = output_root / f"MET_inspection_{run_id}.zip"
     with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in out.iterdir():
+        for path in result_dir.iterdir():
             if path.is_file():
                 archive.write(path, arcname=path.name)
 
     gallery = [
-        (str(files["mask"]), "Foreground mask"),
-        (str(files["cutout"]), "Foreground cutout"),
-        (str(files["heatmap"]), "Anomaly heatmap"),
-        (str(files["overlay"]), "Anomaly overlay"),
-        (str(files["panel"]), "Final inspection panel"),
+        (str(outputs["mask"]), "Foreground mask"),
+        (str(outputs["cutout"]), "Foreground cutout"),
+        (str(outputs["heatmap"]), "Anomaly heatmap"),
+        (str(outputs["overlay"]), "Anomaly overlay"),
+        (str(outputs["panel"]), "Final inspection panel"),
     ]
     return gallery, summary, report, str(bundle)
 
@@ -263,6 +348,7 @@ with gr.Blocks(
       <p>Upload a photograph to compare it with the project's Egyptian-art reference memory.</p>
     </div>
     """)
+
     with gr.Row():
         with gr.Column():
             image_input = gr.Image(
@@ -272,21 +358,34 @@ with gr.Blocks(
                 height=360,
             )
             run_button = gr.Button(
-                "Inspect artifact", variant="primary", elem_id="run-button"
+                "Inspect artifact",
+                variant="primary",
+                elem_id="run-button",
             )
-            status = (
-                "Verified PatchCore assets are ready."
-                if ASSET_ERROR is None
-                else "Reference asset error: " + ASSET_ERROR
-            )
-            gr.Markdown("**Reference assets:** " + status)
-            gr.Markdown(
-                "The first inspection may take longer while official model "
-                "weights are downloaded and cached."
-            )
+
+            if ASSET_ERROR:
+                gr.Markdown("**PatchCore reference error:** " + ASSET_ERROR)
+            else:
+                gr.Markdown(
+                    f"**Reference assets verified.** "
+                    f"Memory vectors: {ASSET_INFO['memory_vectors']:,}; "
+                    f"validation threshold: {ASSET_INFO['threshold']:.6f}."
+                )
+
+            if MODEL_CACHE_ERROR:
+                gr.Markdown("**Source model cache error:** " + MODEL_CACHE_ERROR)
+            else:
+                gr.Markdown(
+                    "Official BiRefNet-HR and DINOv2 source weights were "
+                    "cached during CPU startup. ZeroGPU is requested only "
+                    "when you click Inspect artifact."
+                )
+
         with gr.Column():
             result_summary = gr.Textbox(
-                label="Visual anomaly result", lines=7, interactive=False
+                label="Visual anomaly result",
+                lines=7,
+                interactive=False,
             )
             report_json = gr.JSON(label="Structured inspection report")
             download_bundle = gr.File(label="Download complete inspection report")
@@ -297,15 +396,23 @@ with gr.Blocks(
         height="auto",
         object_fit="contain",
     )
+
     run_button.click(
         fn=inspect_artifact,
         inputs=[image_input],
         outputs=[gallery, result_summary, report_json, download_bundle],
         concurrency_limit=1,
     )
+
     gr.Markdown(
-        "---\n**Scientific limitation:** the system measures visual deviation "
-        "from its reference collection. It does not prove authenticity or forgery."
+        """
+        ---
+        **ZeroGPU:** the Space runs on free shared GPU hardware only while the
+        inspection callback executes. Free accounts have a limited daily GPU quota.
+
+        **Scientific limitation:** visual deviation is not an authenticity
+        probability and does not establish forgery or authenticity.
+        """
     )
 
 demo.queue(max_size=8, default_concurrency_limit=1)
