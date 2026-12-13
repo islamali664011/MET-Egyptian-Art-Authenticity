@@ -261,12 +261,36 @@ def main():
         all_df["quality_status"] != "READY"
     ].copy()
 
-    object_counts = (
-        valid.assign(objectID=valid["objectIDs"].fillna("").astype(str))
-        .groupby("objectID", dropna=False)
-        .size()
-        .reset_index(name="image_count")
-    )
+    object_link_rows = []
+    for _, image_row in valid.iterrows():
+        raw_ids = str(image_row.get("objectIDs", "") or "").strip()
+        if not raw_ids or raw_ids.lower() in {"nan", "none", "null"}:
+            continue
+        parsed_ids = []
+        try:
+            parsed = json.loads(raw_ids)
+            if isinstance(parsed, list):
+                parsed_ids = [str(x).strip() for x in parsed if str(x).strip()]
+        except Exception:
+            parsed_ids = [
+                token.strip() for token in raw_ids.replace(";", "|").split("|")
+                if token.strip()
+            ]
+        for object_id in sorted(set(parsed_ids)):
+            object_link_rows.append({
+                "objectID": object_id,
+                "filename": image_row["filename"],
+                "full_path": image_row["full_path"]
+            })
+    links_df = pd.DataFrame(object_link_rows)
+    if links_df.empty:
+        object_counts = pd.DataFrame(columns=["objectID", "image_count"])
+    else:
+        object_counts = (
+            links_df.groupby("objectID")
+            .size()
+            .reset_index(name="image_count")
+        )
 
     outputs = {
         "70_ALL_IMAGE_QUALITY_RESULTS.csv": all_df,
