@@ -192,6 +192,14 @@ def main():
             for future in tqdm(as_completed(futures), total=len(futures),
                                desc="Downloading original images"):
                 result = future.result()
+                source_row = futures[future]
+                # Preserve object IDs, rights status, and source metadata
+                # alongside each downloaded URL in the checkpoint/manifest.
+                for column, value in source_row.items():
+                    if column != url_col:
+                        if pd.isna(value):
+                            value = ""
+                        result[column] = value
                 rows.append(result)
                 log.write(json.dumps(result, ensure_ascii=False) + "\n")
                 log.flush()
