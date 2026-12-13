@@ -226,24 +226,25 @@ The 14.89 GB Kaggle project directory was uploaded as ten sequential TAR assets 
 The Release archives are a full backup, not individual files visible in the Code tab. Download all ten parts in numerical order, concatenate, and extract them to restore the original Kaggle project directory. Commands are documented in [docs/REPRODUCIBILITY.md](docs/REPRODUCIBILITY.md).
 
 
-## 11. Hugging Face application deployment
+## 11. Hugging Face application deployment — free ZeroGPU
 
-### Free ZeroGPU deployment
+The deployment package is configured for Hugging Face ZeroGPU (hardware identifier `zero-a10g`), not paid T4 and not CPU Basic. The Gradio callback uses `@spaces.GPU(duration=240)`, so shared GPU hardware is requested only while an artifact is being inspected. The app and user interface remain available on the ordinary Space runtime.
 
-The deployment package is configured for Hugging Face ZeroGPU (hardware identifier `zero-a10g`), not a paid T4. The inference callback uses `@spaces.GPU`, so the shared GPU is allocated only while a new artifact is inspected. The package uses Python 3.12.12 and PyTorch 2.8.0+, as required by the current ZeroGPU compatibility guide.
+Current ZeroGPU runtime configuration:
+- Python 3.12.12.
+- PyTorch 2.8.0 / torchvision 0.23.0 (CUDA 12.8 wheels).
+- Gradio 6.30.0.
+- Hugging Face `spaces` GPU decorator.
+- Free personal accounts in good standing may host up to two ZeroGPU Spaces and receive 5 minutes of GPU quota per day.
 
-Eligible free personal accounts can host up to two ZeroGPU Spaces and receive 5 minutes of GPU quota per day. See [the ZeroGPU deployment guide](deploy/README.md) and [the current readiness audit](docs/HUGGINGFACE_DEPLOYMENT_READINESS.md).
+### Upload from Kaggle
 
-Run `deploy/upload_space_from_kaggle.py` in Kaggle with a Hugging Face write token entered only in the `HF_TOKEN` variable. The uploader explicitly creates/configures the Space on `zero-a10g` and does not fall back to CPU Basic or paid hardware.
+Run [deploy/upload_space_from_kaggle.py](deploy/upload_space_from_kaggle.py) in Kaggle with a Hugging Face write token entered only in the `HF_TOKEN` variable. The script explicitly requests `zero-a10g`, uploads only the four files in [deploy/huggingface_space](deploy/huggingface_space/), and verifies remote files. It does not downgrade `huggingface_hub`, upload museum images, or copy the 14.89 GB archive.
 
+See [deploy/README.md](deploy/README.md) and [docs/HUGGINGFACE_DEPLOYMENT_READINESS.md](docs/HUGGINGFACE_DEPLOYMENT_READINESS.md) for ZeroGPU eligibility, quota, runtime requirements and troubleshooting.
 
-A separate Gradio Space package is prepared under [deploy/huggingface_space](deploy/huggingface_space/). It runs the existing inference worker, downloads and SHA-256 verifies the four PatchCore reference assets from the dedicated GitHub Release, and fetches the official pretrained DINOv2 and BiRefNet-HR weights at runtime. It does not upload the museum image collection or the full project archive.
+The Space has not yet been created in the user's Hugging Face account. The final creation/upload requires running the Kaggle uploader with the user's Hugging Face write token.
 
-To create and upload the Space from Kaggle, follow [deploy/README.md](deploy/README.md) and run [deploy/upload_space_from_kaggle.py](deploy/upload_space_from_kaggle.py) after adding a Hugging Face write token to the HF_TOKEN variable in the Kaggle cell only.
-
-**Hardware and billing:** the inference code requires CUDA. Select NVIDIA T4 Small or better in Space Settings → Hardware. Hugging Face currently lists T4 Small at $0.40/hour. The suggested_hardware metadata does not automatically assign paid hardware. Pause or downgrade the Space when it is not being used. Regular Gradio compute Spaces require PRO for personal accounts on CPU Basic; eligible free personal accounts have a separate ZeroGPU allowance, but this T4 deployment package is not ZeroGPU-enabled.
-
-The source files are prepared and syntax-checked. The Space itself is not yet created in the user's Hugging Face account; that final upload requires the user's Hugging Face write token in Kaggle.
 
 ## 12. Limitations
 
