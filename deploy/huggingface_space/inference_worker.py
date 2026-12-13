@@ -97,7 +97,7 @@ SPATIAL_REFERENCE_MAPS = (
 )
 
 # Model settings
-BIREFNET_NAME = "ZhengPeng7/BiRefNet_HR"
+BIREFNET_NAME = os.environ.get("MET_BIREFNET_MODEL_DIR", "ZhengPeng7/BiRefNet_HR")
 
 DINOV2_NAME = "dinov2_vitb14"
 
