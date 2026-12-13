@@ -14,7 +14,6 @@ gradio>=6.30,<7
 transformers>=5.20,<6
 huggingface_hub>=1.32,<2
 accelerate>=1.1
-spaces>=0.53,<0.54
 timm
 scipy
 scikit-image
