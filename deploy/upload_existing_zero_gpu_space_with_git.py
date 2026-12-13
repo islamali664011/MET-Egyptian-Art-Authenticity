@@ -169,8 +169,10 @@ try:
     print("PHASE 5 - REMOTE GIT VERIFICATION")
     print("=" * 72)
 
+    run(["git", "fetch", "origin", "main"], cwd=space_dir, env=env)
+
     remote_listing = run([
-        "git", "ls-tree", "-r", "--name-only", "origin/main"
+        "git", "ls-tree", "-r", "--name-only", "FETCH_HEAD"
     ], cwd=space_dir, env=env)
 
     remote_paths = set(remote_listing.splitlines())
